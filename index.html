@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Shipment Dashboard</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    font-family: Arial;
+    background: #f4f6f9;
+    text-align: center;
+}
+
+.container {
+    margin-top: 50px;
+}
+
+.card {
+    display:inline-block;
+    padding:15px;
+    margin:10px;
+    background:white;
+    border-radius:10px;
+    box-shadow:0 0 10px rgba(0,0,0,0.1);
+}
+
+#dashboard {
+    display:none;
+}
+</style>
+
+</head>
+<body>
+
+<div class="container">
+
+    <h2>Upload Shipment Excel</h2>
+    <input type="file" id="upload">
+
+    <div id="dashboard">
+        <h2>Dashboard</h2>
+
+        <div id="cards"></div>
+
+        <canvas id="paymentChart"></canvas>
+        <canvas id="reasonChart"></canvas>
+    </div>
+
+</div>
+
+<script>
+
+document.getElementById('upload').addEventListener('change', handleFile);
+
+function handleFile(e) {
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(sheet);
+
+        processData(json);
+    };
+
+    reader.readAsArrayBuffer(e.target.files[0]);
+}
+
+function processData(data) {
+
+    let total = data.length;
+
+    let delivered = 0;
+    let rto = 0;
+
+    let cod = 0;
+    let prepaid = 0;
+
+    let codDelivered = 0;
+    let prepaidDelivered = 0;
+
+    let reasons = {};
+
+    data.forEach(row => {
+
+        let status = (row.shipment_status || "").toLowerCase();
+        let payment = (row.payment_type || "").toLowerCase();
+        let reason = row.rto_reason;
+
+        if (status.includes("delivered")) delivered++;
+        else if (status.includes("rto")) rto++;
+
+        if (payment.includes("cod")) {
+            cod++;
+            if (status.includes("delivered")) codDelivered++;
+        } else {
+            prepaid++;
+            if (status.includes("delivered")) prepaidDelivered++;
+        }
+
+        if (reason) {
+            reasons[reason] = (reasons[reason] || 0) + 1;
+        }
+
+    });
+
+    const stats = {
+        total,
+        deliveryPercent: ((delivered / total) * 100).toFixed(2),
+        rtoPercent: ((rto / total) * 100).toFixed(2),
+        codPercent: ((cod / total) * 100).toFixed(2),
+        prepaidPercent: ((prepaid / total) * 100).toFixed(2),
+        codDelivery: cod ? ((codDelivered / cod) * 100).toFixed(2) : 0,
+        prepaidDelivery: prepaid ? ((prepaidDelivered / prepaid) * 100).toFixed(2) : 0,
+        reasons
+    };
+
+    showDashboard(stats);
+}
+
+function showDashboard(stats) {
+
+    document.getElementById("dashboard").style.display = "block";
+
+    document.getElementById("cards").innerHTML = `
+        <div class="card">Total: ${stats.total}</div>
+        <div class="card">Delivery: ${stats.deliveryPercent}%</div>
+        <div class="card">RTO: ${stats.rtoPercent}%</div>
+        <div class="card">COD: ${stats.codPercent}%</div>
+        <div class="card">Prepaid: ${stats.prepaidPercent}%</div>
+        <div class="card">COD Delivery: ${stats.codDelivery}%</div>
+        <div class="card">Prepaid Delivery: ${stats.prepaidDelivery}%</div>
+    `;
+
+    new Chart(document.getElementById("paymentChart"), {
+        type: 'pie',
+        data: {
+            labels: ['COD', 'Prepaid'],
+            datasets: [{
+                data: [stats.codPercent, stats.prepaidPercent]
+            }]
+        }
+    });
+
+    new Chart(document.getElementById("reasonChart"), {
+        type: 'bar',
+        data: {
+            labels: Object.keys(stats.reasons),
+            datasets: [{
+                label: 'RTO Reasons',
+                data: Object.values(stats.reasons)
+            }]
+        }
+    });
+}
+
+</script>
+
+</body>
+</html>
